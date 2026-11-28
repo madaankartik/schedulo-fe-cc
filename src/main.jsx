@@ -1317,7 +1317,7 @@ function SchoolStep({ school, setSchool }) {
       <Card
         icon={Building2}
         title="School information"
-        description="The basics. You can refine these later from Settings."
+        description="The basics. You can change these at any time."
         accent="blue"
       >
         <div className="form-grid">
@@ -3096,8 +3096,8 @@ function TimetableView({
             </strong>
             <span>
               {publishedOnline
-                ? "Links are attached to this timetable and visible in student and teacher portals. Ten-minute reminders run automatically."
-                : "Publish once to generate every class link and activate student and teacher access."}
+                ? "Class links are attached to this timetable and shown in the student portal. Email reminders are sent only if your school has set up email delivery."
+                : "Publish once to generate every class link and open the student portal."}
             </span>
           </div>
           <div className="online-timetable-actions">

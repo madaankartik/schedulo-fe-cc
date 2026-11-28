@@ -102,8 +102,8 @@ export function TeacherPortal({ teacherId }) {
             </div>
             <h1>Good morning, {teacher.name}.</h1>
             <p>
-              Your read-only teaching day, live class links, attendance state,
-              and substitution duties are synced from the school timetable.
+              This is a sample preview of the teacher view. It shows example
+              data, not your school's timetable.
             </p>
           </div>
           <TeacherLiveStatus teacher={teacher} />
