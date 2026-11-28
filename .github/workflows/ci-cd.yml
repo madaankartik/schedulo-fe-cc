@@ -61,7 +61,7 @@ jobs:
           cat << 'JSON' > ssm-params.json
           {
             "commands": [
-              "set -euxo pipefail",
+              "set -eu",
               "sudo -u ubuntu git -C /opt/schedulo/frontend fetch origin",
               "sudo -u ubuntu git -C /opt/schedulo/frontend pull --ff-only origin main",
               "sudo -u ubuntu bash -lc 'cd /opt/schedulo/frontend && npm ci && npm run build'",
