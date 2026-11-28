@@ -1,0 +1,11 @@
+.csv-preview-head.csv-subject-preview-grid,
+.csv-preview-row.csv-subject-preview-grid {
+  grid-template-columns: 1fr 2fr;
+}
+
+@media (max-width: 640px) {
+  .csv-preview-head.csv-subject-preview-grid,
+  .csv-preview-row.csv-subject-preview-grid {
+    grid-template-columns: 1fr;
+  }
+}

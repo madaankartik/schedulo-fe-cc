@@ -11,6 +11,7 @@ import {
   ChevronDown,
   ChevronRight,
   Clock3,
+  Download,
   GraduationCap,
   LayoutDashboard,
   Menu,
@@ -26,6 +27,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   SlidersHorizontal,
+  Upload,
   X,
 } from "lucide-react";
 import "./styles.css";
@@ -34,6 +36,14 @@ import {
   DeliveryModeSwitch,
   defaultOnlineSettings,
 } from "./online";
+import {
+  TeacherCsvModal,
+  downloadTeacherCsvTemplate,
+} from "./teacher-import";
+import {
+  SubjectCsvModal,
+  downloadSubjectCsvTemplate,
+} from "./subject-import";
 
 const steps = [
   "School",
@@ -381,6 +391,31 @@ export function App({ organization, session }) {
     );
     if (response.ok) markSetupDraftSynced(draft.savedAt);
     return response.ok;
+  };
+  const applyImportedSetup = (result) => {
+    const importedSetup = result?.setup || {};
+    if (Array.isArray(importedSetup.classes)) setClasses(importedSetup.classes);
+    if (importedSetup.sections) setSections(importedSetup.sections);
+    if (importedSetup.classPeriods) setClassPeriods(importedSetup.classPeriods);
+    if (Array.isArray(importedSetup.subjects)) setSubjects(importedSetup.subjects);
+    if (importedSetup.frequencies) setFrequencies(importedSetup.frequencies);
+    if (Array.isArray(importedSetup.teachers)) setTeachers(importedSetup.teachers);
+    if (Array.isArray(importedSetup.assignments)) {
+      setAssignments(importedSetup.assignments);
+    }
+    const syncedAt = Date.now();
+    window.localStorage.setItem(
+      draftStorageKey,
+      JSON.stringify({
+        savedAt: syncedAt,
+        syncedAt,
+        data: {
+          name: school.name,
+          academic_year: school.year,
+          setup: importedSetup,
+        },
+      }),
+    );
   };
   const persistDeliveryMode = async (mode) => {
     if (!schoolId) return false;
@@ -857,6 +892,8 @@ export function App({ organization, session }) {
                 )}
                 {step === 3 && (
                   <SubjectsStep
+                    schoolId={schoolId}
+                    session={session}
                     subjects={subjects}
                     setSubjects={setSubjects}
                     classes={classes}
@@ -867,10 +904,15 @@ export function App({ organization, session }) {
                     days={days}
                     periods={periods}
                     classPeriods={classPeriods}
+                    onBeforeImport={saveSetup}
+                    onImportedSetup={applyImportedSetup}
+                    notify={notify}
                   />
                 )}
                 {step === 4 && (
                   <TeachersStep
+                    schoolId={schoolId}
+                    session={session}
                     teachers={teachers}
                     setTeachers={setTeachers}
                     assignments={assignments}
@@ -880,6 +922,8 @@ export function App({ organization, session }) {
                     sections={sections}
                     showAddTeacher={showAddTeacher}
                     setShowAddTeacher={setShowAddTeacher}
+                    onBeforeImport={saveSetup}
+                    onImportedSetup={applyImportedSetup}
                     notify={notify}
                   />
                 )}
@@ -1742,6 +1786,8 @@ function TimeRulesCard({
 }
 
 function SubjectsStep({
+  schoolId,
+  session,
   subjects,
   setSubjects,
   classes,
@@ -1752,9 +1798,13 @@ function SubjectsStep({
   days,
   periods,
   classPeriods,
+  onBeforeImport,
+  onImportedSetup,
+  notify,
 }) {
   const [newSubject, setNewSubject] = useState("");
   const [selectedClass, setSelectedClass] = useState(classes[0]);
+  const [showSubjectCsvImport, setShowSubjectCsvImport] = useState(false);
   useEffect(() => {
     if (!classes.length) {
       setSelectedClass("");
@@ -1788,6 +1838,31 @@ function SubjectsStep({
         description="Keep one master list. Subject colors stay consistent across every timetable view."
         accent="blue"
       >
+        <div className="card-actions">
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={async () => {
+              await downloadSubjectCsvTemplate({
+                apiUrl: API_URL,
+                schoolId,
+                token: session?.access_token,
+                classes,
+                subjects,
+              });
+              notify?.("Sample subjects CSV downloaded");
+            }}
+          >
+            <Download size={16} /> Download sample CSV
+          </button>
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() => setShowSubjectCsvImport(true)}
+          >
+            <Upload size={16} /> Upload CSV
+          </button>
+        </div>
         <div className="mini-label subject-quick-label">COMMON SUBJECTS</div>
         <div className="common-subjects">
           {commonSubjects.map((subject) => (
@@ -1913,11 +1988,24 @@ function SubjectsStep({
           ))}
         </div>
       </Card>
+      <SubjectCsvModal
+        open={showSubjectCsvImport}
+        onClose={() => setShowSubjectCsvImport(false)}
+        schoolId={schoolId}
+        session={session}
+        classes={classes}
+        subjects={subjects}
+        onBeforeImport={onBeforeImport}
+        onImported={(result) => onImportedSetup?.(result)}
+        notify={notify}
+      />
     </div>
   );
 }
 
 function TeachersStep({
+  schoolId,
+  session,
   teachers,
   setTeachers,
   assignments,
@@ -1927,6 +2015,8 @@ function TeachersStep({
   sections,
   showAddTeacher,
   setShowAddTeacher,
+  onBeforeImport,
+  onImportedSetup,
   notify,
 }) {
   const classOptions = classes.flatMap((name) =>
@@ -1943,6 +2033,7 @@ function TeachersStep({
   const [editing, setEditing] = useState(null);
   const [teacherEditorMessage, setTeacherEditorMessage] = useState("");
   const [expandedTeacher, setExpandedTeacher] = useState(null);
+  const [showCsvImport, setShowCsvImport] = useState(false);
   const defaultAssignmentDraft = () => ({
     subject: subjects[0] || "",
     className: firstClassOption,
@@ -2083,6 +2174,33 @@ function TeachersStep({
       >
         <div className="card-actions">
           <button
+            type="button"
+            className="secondary-button"
+            onClick={async () => {
+              await downloadTeacherCsvTemplate({
+                apiUrl: API_URL,
+                schoolId,
+                token: session?.access_token,
+                classes,
+                sections,
+                subjects,
+              });
+              notify("Sample CSV downloaded");
+            }}
+          >
+            <Download size={16} /> Download sample CSV
+          </button>
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() => {
+              closeTeacherEditor();
+              setShowCsvImport(true);
+            }}
+          >
+            <Upload size={16} /> Upload CSV
+          </button>
+          <button
             className="secondary-button"
             onClick={() => {
               setEditing(null);
@@ -2167,8 +2285,8 @@ function TeachersStep({
           </p>
         )}
         <div className="teacher-list">
-          {visibleTeachers.map((teacher) => (
-            <React.Fragment key={teacher.email || teacher.name}>
+          {visibleTeachers.map((teacher, index) => (
+            <React.Fragment key={`${teacher.name}-${teacher.email || index}`}>
             <div className="teacher-row">
               <div className="teacher-avatar">{teacher.initials}</div>
               <button
@@ -2326,6 +2444,22 @@ function TeachersStep({
           ))}
         </div>
       </Card>
+      <TeacherCsvModal
+        open={showCsvImport}
+        onClose={() => setShowCsvImport(false)}
+        schoolId={schoolId}
+        session={session}
+        classes={classes}
+        sections={sections}
+        subjects={subjects}
+        onBeforeImport={onBeforeImport}
+        onImported={(result) => {
+          setExpandedTeacher(null);
+          resetAssignmentDraft();
+          onImportedSetup?.(result);
+        }}
+        notify={notify}
+      />
     </div>
   );
 }
