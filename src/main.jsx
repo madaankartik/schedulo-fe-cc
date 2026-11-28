@@ -40,6 +40,7 @@ import {
   TeacherCsvModal,
   downloadTeacherCsvTemplate,
 } from "./teacher-import";
+import { RoomCsvModal, downloadRoomCsvTemplate } from "./room-import/RoomCsvModal";
 import {
   SubjectCsvModal,
   downloadSubjectCsvTemplate,
@@ -402,6 +403,14 @@ export function App({ organization, session }) {
     if (Array.isArray(importedSetup.teachers)) setTeachers(importedSetup.teachers);
     if (Array.isArray(importedSetup.assignments)) {
       setAssignments(importedSetup.assignments);
+    }
+    if (Array.isArray(importedSetup.rooms)) setRooms(importedSetup.rooms);
+    if (importedSetup.sectionInfo) setSectionInfo(importedSetup.sectionInfo);
+    if (savedTimetable.length) {
+      window.setTimeout(
+        () => notify("Imported. Generate a new draft so the timetable uses the new data."),
+        2600,
+      );
     }
     const syncedAt = Date.now();
     window.localStorage.setItem(
@@ -793,6 +802,10 @@ export function App({ organization, session }) {
           ) : null}
           {page === "rooms" ? (
             <RoomsPage
+              schoolId={schoolId}
+              session={session}
+              onBeforeImport={saveSetup}
+              onImportedSetup={applyImportedSetup}
               rooms={rooms}
               setRooms={setRooms}
               sectionNames={classes.flatMap((name) =>
@@ -3132,6 +3145,10 @@ function TimetableView({
 }
 
 function RoomsPage({
+  schoolId,
+  session,
+  onBeforeImport,
+  onImportedSetup,
   rooms,
   setRooms,
   sectionNames,
@@ -3144,6 +3161,21 @@ function RoomsPage({
   onReview,
 }) {
   const [draft, setDraft] = useState({ name: "", type: "classroom", capacity: 40 });
+  const [csvKind, setCsvKind] = useState("");
+  const csvButtons = (kind) => (
+    <div className="card-actions">
+      <button
+        type="button"
+        className="secondary-button"
+        onClick={() => downloadRoomCsvTemplate({ kind, schoolId, token: session?.access_token })}
+      >
+        <Download size={16} /> Download sample CSV
+      </button>
+      <button type="button" className="secondary-button" onClick={() => setCsvKind(kind)}>
+        <Upload size={16} /> Upload CSV
+      </button>
+    </div>
+  );
   const classrooms = rooms.filter((room) => room.type === "classroom");
   const specialTypes = roomTypes.filter((type) => type.value !== "classroom");
   const addRoom = () => {
@@ -3195,6 +3227,17 @@ function RoomsPage({
   };
   return (
     <div className="stack rooms-page">
+      {csvKind && (
+        <RoomCsvModal
+          kind={csvKind}
+          schoolId={schoolId}
+          session={session}
+          onBeforeImport={onBeforeImport}
+          onImported={onImportedSetup}
+          onClose={() => setCsvKind("")}
+          notify={notify}
+        />
+      )}
       <div className="eyebrow"><Building2 size={14} /> ROOMS</div>
       <div className="page-heading-row">
         <div>
@@ -3211,6 +3254,7 @@ function RoomsPage({
         description="Add classrooms and the special rooms that sections share."
         accent="blue"
       >
+        {csvButtons("rooms")}
         <div className="room-form">
           <label>
             Room name
@@ -3279,6 +3323,7 @@ function RoomsPage({
         description="Where each section sits for ordinary lessons, and how many students it has."
         accent="green"
       >
+        {csvButtons("homeRooms")}
         {sectionNames.length ? (
           <>
             <div className="room-table">

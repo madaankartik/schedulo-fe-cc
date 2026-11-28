@@ -122,13 +122,21 @@ export function SubjectCsvModal({
   };
 
   const handleConfirmImport = async () => {
+    if (
+      mode === "replace" &&
+      !window.confirm(
+        "Replace the current subject plan with this file? This cannot be undone.",
+      )
+    ) {
+      return;
+    }
     if (!csvText || !plan || importing) return;
     setImporting(true);
     setError("");
     try {
       const synced = await onBeforeImport?.();
       if (synced === false) {
-        throw new Error("Backend is offline — start python run.py first.");
+        throw new Error("Can't reach the server right now. Try again in a moment.");
       }
       const result = await commitSubjectCsv({
         apiUrl: API_URL,
