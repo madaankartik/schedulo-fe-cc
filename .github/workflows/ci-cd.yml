@@ -1,0 +1,105 @@
+name: Frontend CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: frontend-ci-cd-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test-and-build:
+    name: Run unit tests and Vite build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: node --test src/teacher-import/teacherCsv.test.mjs src/subject-import/subjectCsv.test.mjs
+
+      - name: Build production bundle
+        run: npm run build
+
+  deploy:
+    name: Deploy frontend to AWS EC2
+    needs: test-and-build
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    env:
+      AWS_REGION: ap-south-1
+      EC2_INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID || 'i-0635a481fcc807e27' }}
+      APP_URL: https://schedulo.15.206.124.146.sslip.io/
+    steps:
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN || 'arn:aws:iam::120957079878:role/schedulo-github-actions-deploy' }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Deploy frontend via AWS SSM
+        run: |
+          set -euo pipefail
+          cat << 'JSON' > ssm-params.json
+          {
+            "commands": [
+              "set -euxo pipefail",
+              "sudo -u ubuntu git -C /opt/schedulo/frontend fetch origin",
+              "sudo -u ubuntu git -C /opt/schedulo/frontend pull --ff-only origin main",
+              "sudo -u ubuntu bash -lc 'cd /opt/schedulo/frontend && npm ci && npm run build'",
+              "sudo nginx -t",
+              "sudo systemctl reload nginx"
+            ]
+          }
+          JSON
+
+          COMMAND_ID=$(aws ssm send-command \
+            --region "$AWS_REGION" \
+            --instance-ids "$EC2_INSTANCE_ID" \
+            --document-name "AWS-RunShellScript" \
+            --comment "GitHub Actions deploy frontend (${GITHUB_SHA::7})" \
+            --parameters file://ssm-params.json \
+            --query "Command.CommandId" \
+            --output text)
+
+          echo "SSM Command ID: $COMMAND_ID"
+          STATUS="Pending"
+          for _ in $(seq 1 60); do
+            STATUS=$(aws ssm get-command-invocation \
+              --region "$AWS_REGION" \
+              --command-id "$COMMAND_ID" \
+              --instance-id "$EC2_INSTANCE_ID" \
+              --query "Status" \
+              --output text 2>/dev/null || echo "Pending")
+            case "$STATUS" in
+              Pending|InProgress|Delayed) sleep 3 ;;
+              *) break ;;
+            esac
+          done
+
+          aws ssm get-command-invocation \
+            --region "$AWS_REGION" \
+            --command-id "$COMMAND_ID" \
+            --instance-id "$EC2_INSTANCE_ID" \
+            --query "{Status:Status,ResponseCode:ResponseCode,Stdout:StandardOutputContent,Stderr:StandardErrorContent}"
+
+          test "$STATUS" = "Success"
+          curl -fsS -o /dev/null "$APP_URL"
